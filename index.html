@@ -296,6 +296,9 @@ table.txt tr:hover td,.sptable tr:hover td{background:#FCF7F5;}
 .qa-row select{grid-column:1/-1;width:100%;padding:6px 9px;border:1px solid var(--border);border-radius:7px;font-size:12px;background:var(--card);color:var(--tx);font-family:inherit;}
 .qa-row.bad{background:#F9E3E5;border-color:#EDBCC1;}
 .qa-empty{font-size:12px;color:var(--txm);padding:6px 2px;}
+.qa-scan{display:flex;align-items:center;gap:10px;margin-top:10px;flex-wrap:wrap;}
+.qa-scan-btn{text-transform:none!important;letter-spacing:0!important;margin:0!important;display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border:1px dashed var(--g2);border-radius:9px;color:var(--g1)!important;font-size:13px!important;font-weight:700;cursor:pointer;background:var(--gp);}
+#qa-scan-status{font-size:12px;color:var(--txm);}
 /* phone screens: stack the charts so the page fits */
 .crow>*,.sgrid>*{min-width:0;}
 @media(max-width:600px){.crow{grid-template-columns:1fr;}.main{padding-bottom:90px;}}
@@ -364,6 +367,10 @@ table.txt tr:hover td,.sptable tr:hover td{background:#FCF7F5;}
     <div class="fg"><label>What did you spend?</label>
       <textarea id="qa-text" rows="3" placeholder="grab 250, coffee 180, meralco 3200" oninput="qaPreview()"></textarea>
       <div class="hint">Separate items with commas or new lines. Works with 1,250 or 2k too.</div>
+      <div class="qa-scan">
+        <label class="qa-scan-btn">📷 Scan receipt<input type="file" id="qa-photo" accept="image/*" capture="environment" onchange="scanReceipt(this)" hidden></label>
+        <span id="qa-scan-status"></span>
+      </div>
     </div>
     <div class="qa-list" id="qa-list"><div class="qa-empty">Your items will show here — check the category before saving.</div></div>
     <div class="frow">
@@ -1476,11 +1483,56 @@ function qaDefaultDate(){
   if(keyForDate(iso))return iso;
   const m=MONTHS[monthIdx(activeKey)]||MONTHS[0];return `${m.year}-${pad(m.num)}-01`;
 }
+// ── Receipt scan: reads the photo on your phone (nothing is uploaded) ──
+let _ocr=null;
+function loadOCR(){
+  if(window.Tesseract)return Promise.resolve();
+  if(_ocr)return _ocr;
+  _ocr=new Promise((ok,bad)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';s.onload=ok;s.onerror=()=>{_ocr=null;bad(new Error('offline'));};document.head.appendChild(s);});
+  return _ocr;
+}
+// shrink and grey the photo so it reads faster and cleaner
+function prepPhoto(file){
+  return new Promise((ok,bad)=>{const img=new Image();img.onload=()=>{
+    const k=Math.min(1,1600/Math.max(img.width,img.height)),c=document.createElement('canvas');
+    c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);
+    const x=c.getContext('2d');x.filter='grayscale(1) contrast(1.4)';x.drawImage(img,0,0,c.width,c.height);
+    URL.revokeObjectURL(img.src);ok(c);};img.onerror=bad;img.src=URL.createObjectURL(file);});
+}
+// pick the store name and total from the receipt text
+function parseReceipt(text){
+  const lines=String(text||'').split(/\n/).map(l=>l.replace(/\s+/g,' ').trim()).filter(Boolean);
+  const num=s=>{const m=[...s.matchAll(/(\d{1,3}(?:[,\s]\d{3})+|\d+)[.,](\d{2})(?!\d)/g)];return m.map(x=>parseFloat(x[1].replace(/[,\s]/g,'')+'.'+x[2]));};
+  let total=0;
+  const skip=/sub\s*-?total|vat|tax|change|cash|tender|discount|items?|qty|quantity|savings|points|vatable|exempt|zero/i;
+  const strong=/grand\s*total|amount\s*due|total\s*amount|total\s*due|net\s*amount|total\s*sales|^total\b|\btotal\b/i;
+  for(const l of lines){if(strong.test(l)&&!skip.test(l.replace(/total\s*(amount|due|sales)/i,''))){const n=num(l);if(n.length)total=Math.max(total,...n);}}
+  if(!total){for(const l of lines){if(/change|cash|tender/i.test(l))continue;const n=num(l);if(n.length)total=Math.max(total,...n);}}
+  const junk=/receipt|invoice|official|vat\s*reg|tin\b|address|tel|date|time|cashier|terminal|^\W*$/i;
+  let store=(lines.find(l=>/[a-z]{3,}/i.test(l)&&!junk.test(l)&&l.length<=40)||'receipt').replace(/[^a-z0-9&'. -]/gi,'').trim().toLowerCase();
+  store=store.split(' ').slice(0,3).join(' ')||'receipt';
+  return {store,total:Math.round(total*100)/100};
+}
+async function scanReceipt(input){
+  const file=input.files&&input.files[0];input.value='';if(!file)return;
+  const st=document.getElementById('qa-scan-status');
+  try{
+    st.textContent='Getting the reader ready…';await loadOCR();
+    st.textContent='Reading receipt…';
+    const pic=await prepPhoto(file);
+    const res=await Tesseract.recognize(pic,'eng',{logger:m=>{if(m.status==='recognizing text')st.textContent=`Reading receipt… ${Math.round(m.progress*100)}%`;}});
+    const r=parseReceipt(res.data.text);
+    if(!r.total){st.textContent='⚠️ Couldn\'t find the total — please type it in.';return;}
+    const ta=document.getElementById('qa-text');
+    ta.value=(ta.value.trim()?ta.value.trim()+'\n':'')+`${r.store} ${r.total}`;
+    qaPreview();st.textContent='✅ Check the name and amount, then Save.';
+  }catch(e){st.textContent=e.message==='offline'?'⚠️ Scanning needs internet the first time.':'⚠️ Couldn\'t read that photo — try again in good light.';}
+}
 function openQuickAdd(){
   document.getElementById('qa-text').value='';
   document.getElementById('qa-date').value=qaDefaultDate();
   document.getElementById('qa-acct').innerHTML=acctOptions(lastAccount||(trk.accounts[0]&&trk.accounts[0].name)||'',false);
-  qaItems=[];qaPreview();
+  qaItems=[];qaPreview();document.getElementById('qa-scan-status').textContent='';
   document.getElementById('qaModal').classList.add('open');
   setTimeout(()=>document.getElementById('qa-text').focus(),50);
 }
@@ -1499,7 +1551,7 @@ function qaPreview(){
   const choices=qaChoices(key);
   list.innerHTML=qaItems.map((it,i)=>{
     const opts=CATS.map(cat=>`<optgroup label="${esc(cat)}">${choices.filter(o=>o.cat===cat).map(o=>`<option value="${esc(cat+'|'+o.sub)}"${o.cat===it.cat&&o.sub===it.sub?' selected':''}>${esc(o.sub)}</option>`).join('')}</optgroup>`).join('');
-    return `<div class="qa-row${it.amount>0?'':' bad'}"><div class="d">${esc(it.desc||it.sub)}</div><div class="a">${it.amount>0?fmt0(it.amount):'no amount'}</div>
+    return `<div class="qa-row${it.amount>0?'':' bad'}"><div class="d">${esc(it.desc||it.sub)}</div><div class="a">${it.amount>0?(it.amount%1?fmt(it.amount):fmt0(it.amount)):'no amount'}</div>
       <select onchange="qaPick(${i},this.value)">${opts}</select></div>`;
   }).join('');
   const ok=qaItems.filter(x=>x.amount>0);
