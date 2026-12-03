@@ -1,6 +1,6 @@
 // My Budget Tracker — lets the app open without signal.
 // Your data is never stored here: entries stay in the app and in Notion.
-const CACHE = 'mybudget-v3';
+const CACHE = 'mybudget-v4';
 const SHELL = ['./', './index.html', './manifest.json', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -21,7 +21,8 @@ self.addEventListener('fetch', e => {
 
   // The app page: try the internet first so you always get the latest version
   if (req.mode === 'navigate' || (url.origin === location.origin && url.pathname.endsWith('.html'))) {
-    e.respondWith(fetch(req).then(res => {
+    // always ask GitHub for the newest page (skips the browser's 10-minute copy)
+    e.respondWith(fetch(req, { cache: 'no-cache' }).then(res => {
       const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); return res;
     }).catch(() => caches.match(req).then(r => r || caches.match('./index.html'))));
     return;
