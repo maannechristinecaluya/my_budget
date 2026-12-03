@@ -106,6 +106,9 @@ table.txt tr:hover td{background:#f9fbf9;}
 .pbtn.act{background:var(--g1);color:#fff;border-color:var(--g1);}
 .delbtn{background:none;border:none;cursor:pointer;color:var(--txl);font-size:15px;padding:3px;border-radius:4px;transition:color .2s;}
 .delbtn:hover{color:var(--rd);}
+.editbtn:hover{color:var(--g1);}
+tr.txrow{cursor:pointer;}
+@media(min-width:801px){.main{padding-right:96px;}}
 .overlay{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:1000;display:none;align-items:center;justify-content:center;padding:20px;}
 .overlay.open{display:flex;}
 .modal{background:var(--card);border-radius:var(--r);padding:26px;width:100%;max-width:480px;box-shadow:var(--shm);}
@@ -333,7 +336,7 @@ table.txt tr:hover td,.sptable tr:hover td{background:#FCF7F5;}
 
 <div class="overlay" id="txModal">
   <div class="modal">
-    <h3>&#10133; Add Transaction</h3>
+    <h3 id="txModalTitle">&#10133; Add Transaction</h3>
     <div class="frow">
       <div class="fg"><label>Date</label><input type="date" id="f-date"></div>
       <div class="fg"><label>Amount (&#8369;)</label><input type="number" id="f-amt" placeholder="0.00" min="0" step="0.01"></div>
@@ -644,6 +647,10 @@ async function loadFromNotion(){
         amount:p.Amount?.number||0,category:p.Category?.select?.name||'Expenses',
         subcategory:ptxt(p.SubCategory),note:ptxt(p.Note),account:ptxt(p.Account),toAccount:ptxt(p.ToAccount)});
     }
+    // keep edits made on this device that Notion hasn't confirmed yet
+    const dirty={};for(const k of Object.keys(extraTx))for(const t of extraTx[k]||[])if(t._dirty&&t._nid)dirty[t._nid]=t;
+    for(const k of Object.keys(fresh))fresh[k]=fresh[k].filter(t=>!dirty[t._nid]);
+    for(const t of Object.values(dirty)){const k=keyForDate(t.date);if(k)(fresh[k]=fresh[k]||[]).push(t);}
     // keep local items that never reached Notion
     for(const k of Object.keys(extraTx))for(const t of extraTx[k]||[]) if(!t._nid)(fresh[k]=fresh[k]||[]).push(t);
     extraTx=fresh;
@@ -673,6 +680,7 @@ async function pushLocalOnly(){
   if(pushing)return;pushing=true;
   try{
     for(const k of MKEYS)for(const t of extraTx[k]||[])if(!t._nid){t._nid=await notionCreate(t,k);t.id=t._nid;}
+    for(const k of MKEYS)for(const t of extraTx[k]||[])if(t._nid&&t._dirty){await notionUpdate(t,k);delete t._dirty;}
     const planMonths=await notionQueryAll(NOTION.planDbId).then(r=>new Set(r.map(p=>p.properties.Month?.select?.name)));
     for(const k of Object.keys(customSubcat))if(!planMonths.has(k)||dirtyPlans.has(k))await notionSaveBudgetPlan(k);
     saveLocal();
@@ -890,12 +898,12 @@ function renderTx(txns,key){
   const rows=slice.length===0?`<tr><td colspan="6" class="nodata">No transactions yet 🌸</td></tr>`:slice.map(t=>{
     const cfg=CCFG[t.category]||CCFG.Transfer;
     const acct=t.account?(t.toAccount?`${esc(t.account)} → ${esc(t.toAccount)}`:esc(t.account)):'—';
-    return `<tr><td><div class="td-desc">${esc(t.desc)}</div>${t.note?`<div class="td-note">${esc(t.note)}</div>`:''}</td>
+    return `<tr class="txrow" onclick="editTx('${t.id}')" title="Tap to edit"><td><div class="td-desc">${esc(t.desc)}</div>${t.note?`<div class="td-note">${esc(t.note)}</div>`:''}</td>
       <td><div class="td-date">${fdate(t.date)}</div></td>
       <td><span class="cchip" style="background:${cfg.bg};color:${cfg.color}">${cfg.icon} ${esc(t.category)}</span></td>
       <td style="font-size:11px;color:var(--txm)">${esc(t.subcategory||'—')}</td>
       <td style="font-size:11px;color:var(--txm)">${acct}</td>
-      <td style="text-align:right;white-space:nowrap"><span class="td-amt ${t.category==='Income'?'inc':''}">${t.category==='Income'?'+':t.category==='Transfer'?'':'&#8722;'}${fmt(t.amount)}</span><button class="delbtn" title="Delete" onclick="delTx('${t.id}')">&#10005;</button></td></tr>`;
+      <td style="text-align:right;white-space:nowrap"><span class="td-amt ${t.category==='Income'?'inc':''}">${t.category==='Income'?'+':t.category==='Transfer'?'':'&#8722;'}${fmt(t.amount)}</span><button class="delbtn editbtn" title="Edit" onclick="event.stopPropagation();editTx('${t.id}')">&#9998;</button><button class="delbtn" title="Delete" onclick="event.stopPropagation();delTx('${t.id}')">&#10005;</button></td></tr>`;
   }).join('');
   const pnums=[...new Set([1,Math.max(1,txPage-1),txPage,Math.min(pages,txPage+1),pages])].sort((a,b)=>a-b);
   const pbtns=pnums.map((p,i,arr)=>(i>0&&p-arr[i-1]>1?'<span style="padding:0 3px;color:var(--txm)">…</span>':'')+`<button class="pbtn${p===txPage?' act':''}" onclick="txPage=${p};renderTxOnly(${keyArg})">${p}</button>`).join('');
@@ -1355,28 +1363,31 @@ function updateSubcatDropdown(keep){
   document.getElementById('f-acct-lbl').textContent=cat==='Income'?'Received in':cat==='Transfer'?'Moved from':'Paid from';
 }
 function acctOptions(sel,blank){return (blank?'<option value="">— none —</option>':'')+trk.accounts.map(a=>`<option value="${esc(a.name)}"${a.name===sel?' selected':''}>${esc(acctLabel(a))}</option>`).join('');}
-function openTxModal(key,pre={}){
+let editingId=null;
+function openTxModal(key,pre={},editId=null){
+  editingId=editId;
+  document.getElementById('txModalTitle').innerHTML=editId?'&#9998; Edit Transaction':'&#10133; Add Transaction';
   modalKey=key||(pre.date&&keyForDate(pre.date))||activeKey;
   const m=MONTHS[monthIdx(modalKey)],d=new Date();
   const inMonth=d.getFullYear()===m.year&&d.getMonth()+1===m.num;
   document.getElementById('f-date').value=pre.date||`${m.year}-${pad(m.num)}-${inMonth?pad(d.getDate()):'01'}`;
   document.getElementById('f-amt').value=pre.amount??'';
   document.getElementById('f-desc').value=pre.desc||'';
-  document.getElementById('f-note').value='';
+  document.getElementById('f-note').value=pre.note||'';
   document.getElementById('f-cat').value=pre.cat||'Expenses';
   document.getElementById('f-cat').onchange=()=>{updateSubcatDropdown();autoTo();};
   updateSubcatDropdown(pre.sub);
   const def=pre.account||lastAccount||(trk.accounts[0]&&trk.accounts[0].name)||'';
   document.getElementById('f-acct').innerHTML=acctOptions(def,false);
-  document.getElementById('f-to').innerHTML=acctOptions('',true);
-  document.getElementById('f-sub').onchange=autoTo;autoTo();
+  document.getElementById('f-to').innerHTML=acctOptions(pre.toAccount||'',true);
+  document.getElementById('f-sub').onchange=autoTo;if(!editId)autoTo();
   document.getElementById('txModal').classList.add('open');
   setTimeout(()=>document.getElementById(pre.amount?'f-desc':'f-amt').focus(),50);
 }
 function guessTo(sub){const words=String(sub||'').toLowerCase().split(/\s+/).filter(w=>w.length>3);
   return (trk.accounts.find(a=>words.some(w=>(a.purpose+' '+a.name).toLowerCase().includes(w)))||{}).name||'';}
 function autoTo(){if(document.getElementById('f-cat').value!=='Savings')return;const g=guessTo(document.getElementById('f-sub').value);if(g)document.getElementById('f-to').value=g;}
-function closeTxModal(){document.getElementById('txModal').classList.remove('open');}
+function closeTxModal(){editingId=null;document.getElementById('txModal').classList.remove('open');}
 async function saveTx(){
   const date=document.getElementById('f-date').value,amount=parseFloat(document.getElementById('f-amt').value);
   const desc=document.getElementById('f-desc').value.trim()||document.getElementById('f-sub').value;
@@ -1387,12 +1398,37 @@ async function saveTx(){
   if(!date||!amount){alert('Please enter a date and amount.');return;}
   if(category==='Transfer'&&(!toAccount||toAccount===account)){alert('Pick the account the money moved to.');return;}
   const key=keyForDate(date)||modalKey||activeKey;
+  if(editingId){await saveEdit(editingId,key,{date,desc,amount,category,subcategory,account,toAccount,note});return;}
   const tx={id:uid(),date,desc,amount,category,subcategory,account,toAccount,note};
   (extraTx[key]=extraTx[key]||[]).push(tx);
   lastAccount=account;saveLocal();closeTxModal();render();
   if(!notionOn()){showToast('Saved on this device');return;}
   try{tx._nid=await notionCreate(tx,key);tx.id=tx._nid;saveLocal();render();showToast('Transaction saved & synced ☁️');}
   catch(e){showToast('⚠️ Saved on this device — Notion sync failed');setSyncStatus('error');}
+}
+function findTx(id){for(const k of MKEYS){const i=(extraTx[k]||[]).findIndex(t=>t.id===id);if(i>=0)return {k,i,tx:extraTx[k][i]};}return null;}
+function editTx(id){
+  const f=findTx(id);if(!f)return;const t=f.tx;
+  openTxModal(f.k,{date:t.date,amount:t.amount,desc:t.desc,cat:t.category,sub:t.subcategory,account:t.account,toAccount:t.toAccount,note:t.note},id);
+}
+async function notionUpdate(tx,monthKey){
+  await _notionFetch(`pages/${tx._nid}`,'PATCH',{properties:{
+    'Name':{title:rt(tx.desc)},'Date':{date:{start:tx.date}},'Amount':{number:tx.amount},
+    'Category':{select:{name:tx.category}},'SubCategory':{rich_text:rt(tx.subcategory)},
+    'Note':{rich_text:rt(tx.note)},'Month':{select:{name:monthKey}},
+    'Type':{select:{name:tx.category==='Income'?'income':'expense'}},
+    'Account':{rich_text:rt(tx.account)},'ToAccount':{rich_text:rt(tx.toAccount)}
+  }});
+}
+async function saveEdit(id,key,fields){
+  const f=findTx(id);if(!f){closeTxModal();return;}
+  const tx=Object.assign(f.tx,fields);
+  if(f.k!==key){extraTx[f.k].splice(f.i,1);(extraTx[key]=extraTx[key]||[]).push(tx);}
+  editingId=null;lastAccount=fields.account;saveLocal();closeTxModal();render();
+  if(!notionOn()){showToast('Changes saved on this device');return;}
+  if(!tx._nid){showToast('Changes saved — will sync soon');pushLocalOnly();return;}
+  try{await notionUpdate(tx,key);showToast('Changes saved & synced ☁️');setSyncStatus('ok');}
+  catch(e){tx._dirty=true;saveLocal();showToast('⚠️ Changes saved here — Notion sync failed');setSyncStatus('error');}
 }
 async function delTx(id){
   for(const k of MKEYS){const arr=extraTx[k]||[],i=arr.findIndex(t=>t.id===id);
@@ -1511,8 +1547,9 @@ function parseReceipt(text){
   for(const l of lines){if(strong.test(l)&&!skip.test(l.replace(/total\s*(amount|due|sales)/i,''))){const n=num(l);if(n.length)total=Math.max(total,...n);}}
   if(!total){for(const l of lines){if(/change|cash|tender/i.test(l))continue;const n=num(l);if(n.length)total=Math.max(total,...n);}}
   const junk=/receipt|invoice|official|vat\s*reg|tin\b|address|tel|date|time|cashier|terminal|^\W*$/i;
-  let store=(lines.find(l=>/[a-z]{3,}/i.test(l)&&!junk.test(l)&&l.length<=40)||'receipt').replace(/[^a-z0-9&'. -]/gi,'').trim().toLowerCase();
-  store=store.split(' ').slice(0,3).join(' ')||'receipt';
+  const wordy=l=>l.split(' ').filter(w=>/^[a-z0-9&'.-]*[a-z]{3,}[a-z0-9&'.-]*$/i.test(w)).length>=1&&(l.replace(/\D/g,'').length<=l.length/3);
+  let store=(lines.find(l=>wordy(l)&&!junk.test(l)&&l.length<=40)||'receipt').replace(/[^a-z0-9&'. -]/gi,'').trim().toLowerCase();
+  store=store.split(' ').filter(w=>!/\d{3,}/.test(w)&&w.length>1).slice(0,3).join(' ')||'receipt';
   return {store,total:Math.round(total*100)/100};
 }
 async function scanReceipt(input){
