@@ -562,10 +562,13 @@ function _notionFetch(path,method='GET',body=null){
         throw new Error('Passphrase not accepted');}
       if((r.status===429||r.status>=500)&&attempt<5){
         const ra=parseFloat(r.headers.get('Retry-After'))||(1+attempt);await sleep(ra*1000);continue;}
-      throw new Error('Notion API error: '+r.status);
+      let why='';try{why=(await r.json()).message||'';}catch(e){}
+      throw new Error(`Notion ${r.status}${why?': '+why:''}`);
     }
   };
-  const p=_nq.then(run,run);_nq=p.catch(()=>{});return p;
+  const p=_nq.then(run,run);_nq=p.catch(()=>{});
+  p.catch(e=>{lastSyncErr=`${method} ${path.split('/')[0]} — ${e.message||e}`;});
+  return p;
 }
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 // Plan months edited on this device that Notion hasn't confirmed yet.
@@ -687,9 +690,18 @@ async function pushLocalOnly(){
   }catch(e){console.warn('Upload of local items failed',e);}
   pushing=false;
 }
+let lastSyncErr='';
+// tap the status to sync again; if something failed, it also says why
+function retrySync(){
+  if(!notionOn())return;
+  if(lastSyncErr)showToast('⚠️ Last problem: '+lastSyncErr);
+  lastSyncErr='';loadFromNotion();
+}
 function setSyncStatus(state){
   const el=document.getElementById('sync-status');if(!el)return;
-  const map={syncing:['🔄','Syncing…','var(--txm)'],ok:['☁️','Synced to Notion','var(--sage)'],error:['💾','Saved on this device','var(--am)']};
+  el.style.cursor='pointer';el.title='Tap to sync again';el.onclick=retrySync;
+  if(state==='ok')lastSyncErr='';
+  const map={syncing:['🔄','Syncing…','var(--txm)'],ok:['☁️','Synced to Notion','var(--sage)'],error:['💾','Saved on this device · tap to retry','var(--am)']};
   const [i,t,c]=map[state]||map.error;
   el.innerHTML=`<span style="color:${c};font-size:11px;font-weight:700">${i} ${t}</span>`;
 }
