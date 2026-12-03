@@ -387,9 +387,9 @@ table.txt tr:hover td,.sptable tr:hover td{background:#FCF7F5;}
 const YEAR = 2027;
 const STORE_KEY = 'mybudget2027_v1';
 
-// Notion sync (same Cloudflare worker as 2026)
+// Notion sync through your own locked connector (budget-proxy)
 const NOTION = {
-  proxyUrl: 'https://notion-proxy.mactrendsph.workers.dev',
+  proxyUrl: 'https://budget-proxy.maannechristinecaluya.workers.dev',
   dbId:     '424397ee86d681c7981ac85c20d07102', // Transactions 2027 (App)
   planDbId: '424397ee86d6818b9a2ce7004962b94d', // Budget Plans 2027 (App)
   trkDbId:  '424397ee86d681888890d16c43b7404a'  // Tracker Settings 2027 (App)
@@ -519,18 +519,35 @@ function loadLocal(){
 // NOTION SYNC
 // ═══════════════════════════════════════════════
 const notionOn=()=>!!(NOTION.proxyUrl&&NOTION.dbId);
+// Passphrase lock: asked once per device, kept only on this device, checked by your Notion connector
+const KEY_STORE='mybudget_passphrase';
+let _askedKey=false;
+function budgetKey(retry){
+  let k='';try{k=localStorage.getItem(KEY_STORE)||'';}catch(e){}
+  if(k)return k;
+  if(_askedKey&&!retry)return '';
+  _askedKey=true;
+  k=(prompt(retry?'That passphrase didn\'t work. Try again:':'🌸 Enter your budget passphrase to sync with Notion:')||'').trim();
+  if(k){try{localStorage.setItem(KEY_STORE,k);}catch(e){}}
+  return k;
+}
+function forgetBudgetKey(){try{localStorage.removeItem(KEY_STORE);}catch(e){}}
 // One request at a time, with a short gap, and retry when Notion says "slow down" (429) —
 // Notion allows about 3 requests per second.
 let _nq=Promise.resolve();
 function _notionFetch(path,method='GET',body=null){
   const run=async()=>{
-    const opts={method,headers:{'Content-Type':'application/json'}};
+    const key=budgetKey(); if(!key)throw new Error('No passphrase');
+    const opts={method,headers:{'Content-Type':'application/json','X-Budget-Key':key}};
     if(body)opts.body=JSON.stringify(body);
     for(let attempt=0;;attempt++){
       let r;
       try{r=await fetch(`${NOTION.proxyUrl}/notion/${path}`,opts);}
       catch(e){if(attempt<3){await sleep(1000*(attempt+1));continue;}throw e;}
       if(r.ok){await sleep(340);return r.json();}
+      if(r.status===401){ // wrong or missing passphrase: ask once more on this device
+        forgetBudgetKey(); const k2=budgetKey(true); if(k2&&attempt<1){opts.headers['X-Budget-Key']=k2;continue;}
+        throw new Error('Passphrase not accepted');}
       if((r.status===429||r.status>=500)&&attempt<5){
         const ra=parseFloat(r.headers.get('Retry-After'))||(1+attempt);await sleep(ra*1000);continue;}
       throw new Error('Notion API error: '+r.status);
