@@ -1550,7 +1550,23 @@ function parseReceipt(text){
   const wordy=l=>l.split(' ').filter(w=>/^[a-z0-9&'.-]*[a-z]{3,}[a-z0-9&'.-]*$/i.test(w)).length>=1&&(l.replace(/\D/g,'').length<=l.length/3);
   let store=(lines.find(l=>wordy(l)&&!junk.test(l)&&l.length<=40)||'receipt').replace(/[^a-z0-9&'. -]/gi,'').trim().toLowerCase();
   store=store.split(' ').filter(w=>!/\d{3,}/.test(w)&&w.length>1).slice(0,3).join(' ')||'receipt';
-  return {store,total:Math.round(total*100)/100};
+  return {store,total:Math.round(total*100)/100,date:receiptDate(text)};
+}
+// find the receipt date: 12/03/2026, 12-03-26, 2026-12-03, 03 Dec 2026, Dec 3, 2026
+function receiptDate(text){
+  const t=String(text||''),MON={jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12};
+  const ok=(y,m,d)=>{if(y<100)y+=2000;if(m<1||m>12||d<1||d>31)return null;const dt=new Date(y,m-1,d);if(dt.getMonth()!==m-1)return null;
+    const tomorrow=new Date();tomorrow.setDate(tomorrow.getDate()+1);if(dt>tomorrow)return null;
+    const iso=`${y}-${pad(m)}-${pad(d)}`;return keyForDate(iso)?iso:null;};
+  const found=[];let m;
+  const re1=/\b(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})\b/g;while((m=re1.exec(t)))found.push(ok(+m[1],+m[2],+m[3]));
+  const re2=/\b(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{2,4})\b/g;
+  while((m=re2.exec(t))){const a=+m[1],b=+m[2],y=+m[3];found.push(a>12?ok(y,b,a):ok(y,a,b)||ok(y,b,a));}
+  const re3=/\b(\d{1,2})[ -]?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?[ ,-]*(\d{2,4})\b/gi;
+  while((m=re3.exec(t)))found.push(ok(+m[3],MON[m[2].toLowerCase()],+m[1]));
+  const re4=/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?[ -]?(\d{1,2}),?[ -](\d{2,4})\b/gi;
+  while((m=re4.exec(t)))found.push(ok(+m[3],MON[m[1].toLowerCase()],+m[2]));
+  return found.find(Boolean)||null;
 }
 async function scanReceipt(input){
   const file=input.files&&input.files[0];input.value='';if(!file)return;
@@ -1562,9 +1578,11 @@ async function scanReceipt(input){
     const res=await Tesseract.recognize(pic,'eng',{logger:m=>{if(m.status==='recognizing text')st.textContent=`Reading receipt… ${Math.round(m.progress*100)}%`;}});
     const r=parseReceipt(res.data.text);
     if(!r.total){st.textContent='⚠️ Couldn\'t find the total — please type it in.';return;}
-    const ta=document.getElementById('qa-text');
-    ta.value=(ta.value.trim()?ta.value.trim()+'\n':'')+`${r.store} ${r.total}`;
-    qaPreview();st.textContent='✅ Check the name and amount, then Save.';
+    const ta=document.getElementById('qa-text'),hadItems=!!ta.value.trim();
+    ta.value=(hadItems?ta.value.trim()+'\n':'')+`${r.store} ${r.total}`;
+    if(r.date)document.getElementById('qa-date').value=r.date;
+    qaPreview();
+    st.textContent=r.date?`✅ Dated ${fdate(r.date)}${hadItems?' (applies to all items here)':''} — check, then Save.`:'✅ Check the name, amount and date, then Save.';
   }catch(e){st.textContent=e.message==='offline'?'⚠️ Scanning needs internet the first time.':'⚠️ Couldn\'t read that photo — try again in good light.';}
 }
 function openQuickAdd(){
