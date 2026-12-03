@@ -289,6 +289,7 @@ table.txt tr:hover td,.sptable tr:hover td{background:#FCF7F5;}
 /* Quick add */
 .qa-fab{position:fixed;right:18px;bottom:calc(18px + env(safe-area-inset-bottom));z-index:900;width:58px;height:58px;border-radius:50%;border:none;background:var(--g1);color:#fff;font-size:26px;box-shadow:0 6px 20px rgba(158,91,104,.35);cursor:pointer;}
 .qa-fab:active{transform:scale(.94);}
+.qa-fab.qa-cam{width:48px;height:48px;font-size:20px;right:23px;bottom:calc(88px + env(safe-area-inset-bottom));background:var(--card);color:var(--g1);border:1px solid var(--border);box-shadow:0 4px 14px rgba(158,91,104,.22);}
 .qa-list{display:flex;flex-direction:column;gap:8px;margin:4px 0 14px;}
 .qa-row{display:grid;grid-template-columns:1fr auto;gap:6px 10px;align-items:center;background:var(--gw);border:1px solid var(--border);border-radius:10px;padding:9px 11px;}
 .qa-row .d{font-weight:700;font-size:13px;}
@@ -360,6 +361,7 @@ table.txt tr:hover td,.sptable tr:hover td{background:#FCF7F5;}
     </div>
   </div>
 </div>
+<button class="qa-fab qa-cam" id="qaCam" title="Scan a receipt" onclick="openQuickAdd();document.getElementById('qa-photo').click()">📷</button>
 <button class="qa-fab" id="qaFab" title="Quick add" onclick="openQuickAdd()">⚡</button>
 <div class="overlay" id="qaModal">
   <div class="modal wide">

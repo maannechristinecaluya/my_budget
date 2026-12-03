@@ -1,6 +1,6 @@
 // My Budget Tracker — lets the app open without signal.
 // Your data is never stored here: entries stay in the app and in Notion.
-const CACHE = 'mybudget-v4';
+const CACHE = 'mybudget-v5';
 const SHELL = ['./', './index.html', './manifest.json', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', e => {
