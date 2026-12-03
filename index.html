@@ -4,6 +4,14 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>🌸 Budget Tracker 2027</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#C98A94">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="My Budget">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Lora:wght@500;600;700&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
@@ -278,6 +286,19 @@ h1,h3,.ctitle,.sec-title,.plan-title,.stitle,.dc-name{font-family:'Lora',Georgia
 .saved-toast{background:var(--g1);}
 table.txt tr:hover td,.sptable tr:hover td{background:#FCF7F5;}
 .legend i{border:1px solid rgba(0,0,0,.1);}
+/* Quick add */
+.qa-fab{position:fixed;right:18px;bottom:calc(18px + env(safe-area-inset-bottom));z-index:900;width:58px;height:58px;border-radius:50%;border:none;background:var(--g1);color:#fff;font-size:26px;box-shadow:0 6px 20px rgba(158,91,104,.35);cursor:pointer;}
+.qa-fab:active{transform:scale(.94);}
+.qa-list{display:flex;flex-direction:column;gap:8px;margin:4px 0 14px;}
+.qa-row{display:grid;grid-template-columns:1fr auto;gap:6px 10px;align-items:center;background:var(--gw);border:1px solid var(--border);border-radius:10px;padding:9px 11px;}
+.qa-row .d{font-weight:700;font-size:13px;}
+.qa-row .a{font-weight:800;font-size:13px;text-align:right;}
+.qa-row select{grid-column:1/-1;width:100%;padding:6px 9px;border:1px solid var(--border);border-radius:7px;font-size:12px;background:var(--card);color:var(--tx);font-family:inherit;}
+.qa-row.bad{background:#F9E3E5;border-color:#EDBCC1;}
+.qa-empty{font-size:12px;color:var(--txm);padding:6px 2px;}
+/* phone screens: stack the charts so the page fits */
+.crow>*,.sgrid>*{min-width:0;}
+@media(max-width:600px){.crow{grid-template-columns:1fr;}.main{padding-bottom:90px;}}
 @media(max-width:800px){.hdr-right{width:100%}.vtoggle{overflow-x:auto;max-width:100%}.vbtn{padding:7px 11px;white-space:nowrap}.dgrid{grid-template-columns:1fr!important}}
 </style>
 </head>
@@ -286,7 +307,7 @@ table.txt tr:hover td,.sptable tr:hover td{background:#FCF7F5;}
   <div class="hdr-top">
     <div class="logo">
       <div class="logo-icon">🌿</div>
-      <div><h1>My Budget Tracker</h1><p>Philippine Peso (&#8369;) &middot; 2027</p></div>
+      <div><h1>My Budget Tracker</h1><p>Philippine Peso (&#8369;) &middot; Dec 2026 – 2027</p></div>
     </div>
     <div class="hdr-right">
       <div id="sync-status" style="display:flex;align-items:center;padding:4px 10px;background:rgba(255,255,255,.1);border-radius:8px"><span style="color:rgba(255,255,255,.5);font-size:11px;font-weight:600">☁️ Loading…</span></div>
@@ -336,6 +357,25 @@ table.txt tr:hover td,.sptable tr:hover td{background:#FCF7F5;}
     </div>
   </div>
 </div>
+<button class="qa-fab" id="qaFab" title="Quick add" onclick="openQuickAdd()">⚡</button>
+<div class="overlay" id="qaModal">
+  <div class="modal wide">
+    <h3>⚡ Quick Add</h3>
+    <div class="fg"><label>What did you spend?</label>
+      <textarea id="qa-text" rows="3" placeholder="grab 250, coffee 180, meralco 3200" oninput="qaPreview()"></textarea>
+      <div class="hint">Separate items with commas or new lines. Works with 1,250 or 2k too.</div>
+    </div>
+    <div class="qa-list" id="qa-list"><div class="qa-empty">Your items will show here — check the category before saving.</div></div>
+    <div class="frow">
+      <div class="fg"><label>Date</label><input type="date" id="qa-date" onchange="qaPreview()"></div>
+      <div class="fg"><label>Paid from</label><select id="qa-acct"></select></div>
+    </div>
+    <div class="mbtns">
+      <button class="bcnl" onclick="closeQuickAdd()">Cancel</button>
+      <button class="bsav" id="qa-save" onclick="saveQuickAdd()">Save</button>
+    </div>
+  </div>
+</div>
 <div class="overlay" id="genModal"><div class="modal wide" id="genBody"></div></div>
 <input type="file" id="importFile" accept=".json,application/json" style="display:none" onchange="importBackup(this)">
 <div class="saved-toast" id="toast"></div>
@@ -356,6 +396,8 @@ const NOTION = {
 };
 
 const MONTHS = [
+  // December 2026: a practice month before the new year starts
+  {key:"00-Dec26",name:"December 2026",short:"Dec '26",num:12,year:2026},
   {key:"01-Jan",name:"January",num:1},{key:"02-Feb",name:"February",num:2},
   {key:"03-Mar",name:"March",num:3},{key:"04-Apr",name:"April",num:4},
   {key:"05-May",name:"May",num:5},{key:"06-Jun",name:"June",num:6},
@@ -365,7 +407,7 @@ const MONTHS = [
 ].map(m=>Object.assign({year:YEAR,short:m.name.slice(0,3)},m));
 const LAST = MONTHS.length-1;  // index of the last month (Dec 2027)
 const CAL_SHORT = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-const PERIOD = "2027";
+const PERIOD = "Dec 2026 – 2027";
 // month key for a date like 2026-11-05 (null if outside the tracker)
 const pad=n=>String(n).padStart(2,'0');
 function keyForDate(date){const y=+String(date).slice(0,4),m=+String(date).slice(5,7);const f=MONTHS.find(x=>x.year===y&&x.num===m);return f?f.key:null;}
@@ -674,7 +716,7 @@ function payoff(d){
 }
 function lastDataIdx(){const c=curMonthIdx();let last=-1;MKEYS.forEach((k,i)=>{if((extraTx[k]||[]).length)last=i;});return clamp(Math.max(c,last,0),0,LAST);}
 const ord=n=>n+((n%100>=11&&n%100<=13)?'th':(['th','st','nd','rd'][n%10]||'th'));
-function newChart(ctx,cfg){const ex=Chart.getChart(ctx);if(ex)ex.destroy();return new Chart(ctx,cfg);}
+function newChart(ctx,cfg){if(typeof Chart==="undefined")return null;const ex=Chart.getChart(ctx);if(ex)ex.destroy();return new Chart(ctx,cfg);}
 
 // ═══════════════════════════════════════════════
 // VIEW / TABS
@@ -1333,17 +1375,159 @@ async function delTx(id){
 }
 
 // ═══════════════════════════════════════════════
+// QUICK ADD — type "grab 250, coffee 180" and save them all at once
+// ═══════════════════════════════════════════════
+// Words that point to one of your sub-categories (only used when that sub-category exists that month)
+const QA_WORDS={
+  'Groceries':['grocery','groceries','puregold','savemore','palengke','market','landers','s&r','supermarket','alfamart','grocer','sm market'],
+  'Food Delivery':['grabfood','foodpanda','panda','delivery','grab food'],
+  'Eat-Out':['coffee','starbucks','jollibee','mcdo','mcdonalds','kfc','chowking','lunch','dinner','breakfast','merienda','resto','restaurant','milktea','cafe','snack','snacks','eat out','pizza','samgyup'],
+  'Entertainment & Recreation':['movie','cinema','concert','games','game','staycation','trip','travel','outing','netflix','spotify'],
+  'Transportation Expense':['grab','angkas','joyride','move it','taxi','jeep','tricycle','mrt','lrt','bus','toll','rfid','autosweep','easytrip','gas','gasoline','fuel','petron','shell','caltex','seaoil','parking','fare','pamasahe'],
+  'Tithes':['tithe','tithes','ikapu'],
+  'Giving':['give','giving','gift','donation','offering','love gift','regalo','pamasko'],
+  'Bank Fees':['bank fee','fee','fees','instapay','pesonet','transfer fee'],
+  'Car Maintenance':['carwash','car wash','oil change','change oil','pms','tire','tyre','car repair'],
+  'Health & Wellness':['medicine','meds','pharmacy','mercury','watsons','doctor','checkup','check-up','gym','vitamins','dentist','clinic','hospital','lab test'],
+  'Electricity':['meralco','kuryente','electric','electricity'],
+  'Water':['maynilad','manila water','tubig','water bill'],
+  'PLDT Internet':['pldt','internet','wifi','fibr'],
+  'Car Amortization':['car amort','amortization','car loan','car payment'],
+  "Tatay's SSS":['sss'],
+  'Apple iCloud+':['icloud','apple'],
+  'Amazon Prime Video':['prime','amazon'],
+  'Claude AI':['claude'],
+  'Notion Plus':['notion'],
+  'Canva Pro':['canva'],
+  'CapCut Pro':['capcut'],
+  'Personal Savings':['savings','ipon','save'],
+  'Emergency Fund':['emergency','emergency fund','ef'],
+  'Kaka Savings':['kaka savings'],
+  'BPI Credit Card':['credit card','cc','bpi cc','card payment'],
+  'Kaka Loan':['kaka loan','loan'],
+  'MP2 Pag-ibig':['mp2','pag-ibig','pagibig'],
+};
+const QA_LEARN_KEY='mybudget2027_qalearn';
+let qaLearn={};try{qaLearn=JSON.parse(localStorage.getItem(QA_LEARN_KEY)||'{}');}catch(e){}
+let qaItems=[];
+const qaNorm=s=>String(s||'').toLowerCase().replace(/[^a-z0-9&+ ]+/g,' ').replace(/\s+/g,' ').trim();
+
+// every category › sub-category you can pick for that month
+function qaChoices(key){
+  const out=[];
+  for(const cat of CATS)for(const s of getSubcats(key,cat))if(s.n)out.push({cat,sub:s.n});
+  for(const cat of CATS)if(!out.some(o=>o.cat===cat&&o.sub==='Other'))out.push({cat,sub:'Other'});
+  return out;
+}
+function qaGuess(desc,key,date){
+  const d=' '+qaNorm(desc)+' ',choices=qaChoices(key),has=(c,s)=>choices.find(o=>o.cat===c&&o.sub===s);
+  // 1. something you corrected before
+  const learned=qaLearn[qaNorm(desc)];
+  if(learned){const [c,s]=learned.split('|');if(has(c,s))return {cat:c,sub:s};}
+  // 2. salary → 1st or 2nd cut-off by date
+  if(/ (salary|sahod|payroll|sweldo) /.test(d)){
+    const day=+String(date||'').slice(8,10)||new Date().getDate();
+    const inc=choices.filter(o=>o.cat==='Income');
+    const pick=inc.find(o=>day<=15?/1st/i.test(o.sub):/2nd/i.test(o.sub))||inc.find(o=>/salary/i.test(o.sub));
+    if(pick)return pick;
+  }
+  // 3. best match on sub-category names and keywords
+  let best=null,score=0;
+  for(const o of choices){
+    if(o.sub==='Other')continue;
+    const name=qaNorm(o.sub);let sc=0;
+    if(name&&d.includes(' '+name+' '))sc=100+name.length;
+    for(const w of QA_WORDS[o.sub]||[]){const k=qaNorm(w);if(k&&d.includes(' '+k+' '))sc=Math.max(sc,50+k.length);}
+    if(!sc)for(const w of name.split(' '))if(w.length>3&&d.includes(' '+w+' '))sc=Math.max(sc,10+w.length);
+    if(sc>score){score=sc;best=o;}
+  }
+  if(best)return best;
+  return has('Expenses','Miscellaneous')||{cat:'Expenses',sub:'Other'};
+}
+function qaParse(text){
+  return String(text||'').split(/\n|;|,(?!\d{3}(?!\d))/).map(s=>s.trim()).filter(Boolean).map(raw=>{
+    // the amount is the last number in the item, so "7-eleven 300" reads as 300
+    const all=[...raw.matchAll(/(?:₱|php)?\s*(\d[\d,]*(?:\.\d+)?)\s*(k)?(?![a-z])/gi)];
+    const m=all.length?all[all.length-1]:null;
+    let amount=0,desc=raw;
+    if(m){amount=parseFloat(m[1].replace(/,/g,''))*(m[2]?1000:1);desc=(raw.slice(0,m.index)+' '+raw.slice(m.index+m[0].length)).replace(/\s+/g,' ').trim();}
+    return {raw,desc,amount};
+  });
+}
+function qaDefaultDate(){
+  const t=new Date(),iso=`${t.getFullYear()}-${pad(t.getMonth()+1)}-${pad(t.getDate())}`;
+  if(keyForDate(iso))return iso;
+  const m=MONTHS[monthIdx(activeKey)]||MONTHS[0];return `${m.year}-${pad(m.num)}-01`;
+}
+function openQuickAdd(){
+  document.getElementById('qa-text').value='';
+  document.getElementById('qa-date').value=qaDefaultDate();
+  document.getElementById('qa-acct').innerHTML=acctOptions(lastAccount||(trk.accounts[0]&&trk.accounts[0].name)||'',false);
+  qaItems=[];qaPreview();
+  document.getElementById('qaModal').classList.add('open');
+  setTimeout(()=>document.getElementById('qa-text').focus(),50);
+}
+function closeQuickAdd(){document.getElementById('qaModal').classList.remove('open');}
+function qaPreview(){
+  const date=document.getElementById('qa-date').value,key=keyForDate(date);
+  const list=document.getElementById('qa-list'),btn=document.getElementById('qa-save');
+  if(!key){list.innerHTML='<div class="qa-empty">⚠️ Pick a date between December 2026 and December 2027.</div>';btn.disabled=true;return;}
+  const prev=qaItems;
+  qaItems=qaParse(document.getElementById('qa-text').value).map((it,i)=>{
+    const old=prev[i];
+    const g=(old&&old.picked&&old.raw===it.raw)?{cat:old.cat,sub:old.sub}:qaGuess(it.desc,key,date);
+    return {...it,cat:g.cat,sub:g.sub,picked:!!(old&&old.picked&&old.raw===it.raw)};
+  });
+  if(!qaItems.length){list.innerHTML='<div class="qa-empty">Your items will show here — check the category before saving.</div>';btn.disabled=true;btn.textContent='Save';return;}
+  const choices=qaChoices(key);
+  list.innerHTML=qaItems.map((it,i)=>{
+    const opts=CATS.map(cat=>`<optgroup label="${esc(cat)}">${choices.filter(o=>o.cat===cat).map(o=>`<option value="${esc(cat+'|'+o.sub)}"${o.cat===it.cat&&o.sub===it.sub?' selected':''}>${esc(o.sub)}</option>`).join('')}</optgroup>`).join('');
+    return `<div class="qa-row${it.amount>0?'':' bad'}"><div class="d">${esc(it.desc||it.sub)}</div><div class="a">${it.amount>0?fmt0(it.amount):'no amount'}</div>
+      <select onchange="qaPick(${i},this.value)">${opts}</select></div>`;
+  }).join('');
+  const ok=qaItems.filter(x=>x.amount>0);
+  btn.disabled=!ok.length;
+  btn.textContent=ok.length?`Save ${ok.length} · ${fmt0(ok.reduce((s,x)=>s+x.amount,0))}`:'Save';
+}
+function qaPick(i,v){const [c,s]=v.split('|');Object.assign(qaItems[i],{cat:c,sub:s,picked:true});}
+async function saveQuickAdd(){
+  const date=document.getElementById('qa-date').value,key=keyForDate(date);
+  const account=document.getElementById('qa-acct').value;
+  const items=qaItems.filter(x=>x.amount>0);
+  if(!key||!items.length)return;
+  // remember your corrections so next time it guesses right
+  for(const it of items)if(it.picked&&it.desc){qaLearn[qaNorm(it.desc)]=it.cat+'|'+it.sub;}
+  try{localStorage.setItem(QA_LEARN_KEY,JSON.stringify(qaLearn));}catch(e){}
+  const txs=items.map(it=>({id:uid(),date,desc:it.desc||it.sub,amount:it.amount,category:it.cat,subcategory:it.sub,
+    account,toAccount:(it.cat==='Savings')?guessTo(it.sub):'',note:''}));
+  extraTx[key]=extraTx[key]||[];txs.forEach(t=>extraTx[key].push(t));
+  lastAccount=account;saveLocal();closeQuickAdd();
+  if(activeKey!==key&&MONTH_VIEWS.includes(view))activeKey=key;
+  render();
+  if(!notionOn()){showToast(`${txs.length} saved on this device`);return;}
+  showToast(`${txs.length} saved — syncing…`);setSyncStatus('syncing');
+  let failed=0;
+  for(const tx of txs){try{tx._nid=await notionCreate(tx,key);tx.id=tx._nid;}catch(e){failed++;}}
+  saveLocal();render();
+  if(failed){showToast(`⚠️ Saved on this device — ${failed} not synced yet, will retry`);setSyncStatus('error');}
+  else{showToast(`${txs.length} saved & synced ☁️`);setSyncStatus('ok');}
+}
+
+// ═══════════════════════════════════════════════
 // MAIN RENDER
 // ═══════════════════════════════════════════════
 function render(){
   renderTabs();destroyCharts();
   ({monthly:renderMonthly,ytd:renderYTD,planner:renderPlanner,bills:renderBills,debts:renderDebts,accounts:renderAccounts,networth:renderNetWorth}[view]||renderMonthly)();
 }
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeTxModal();closeGen();}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeTxModal();closeGen();closeQuickAdd();}});
 document.addEventListener('DOMContentLoaded',()=>{
   loadLocal();render();
   if(notionOn())loadFromNotion();else setSyncStatus('error');
 });
+// Phone app: works offline, and sends anything saved offline to Notion once you're back online
+if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
+window.addEventListener('online',()=>{if(notionOn())loadFromNotion();});
 
 </script>
 </body>
